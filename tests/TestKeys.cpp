@@ -375,18 +375,18 @@ void TestKeys::testAesKdfSeedSize_data()
 
 void TestKeys::testFido2KeyData()
 {
-    const QByteArray databaseSecret(Fido2KeyData::SecretSize, 'd');
-    const QByteArray hmacSecret1(Fido2KeyData::SecretSize, '1');
-    const QByteArray hmacSecret2(Fido2KeyData::SecretSize, '2');
+    const QByteArray keyPart(Fido2KeyData::KeyPartSize, 'k');
+    const QByteArray hmacSecret1(Fido2KeyData::KeyPartSize, '1');
+    const QByteArray hmacSecret2(Fido2KeyData::KeyPartSize, '2');
 
     auto data = Fido2KeyData::create();
-    QCOMPARE(data.salt().size(), Fido2KeyData::SaltSize);
-    QVERIFY(data.salt() != Fido2KeyData::create().salt());
+    QCOMPARE(data.challenge().size(), Fido2KeyData::ChallengeSize);
+    QVERIFY(data.challenge() != Fido2KeyData::create().challenge());
     QVERIFY(!data.isValid());
 
-    QVERIFY(!data.addCredential("Short", "id", "short", databaseSecret));
-    QVERIFY(data.addCredential("Key 1", "id1", hmacSecret1, databaseSecret));
-    QVERIFY(data.addCredential("Key 2", "id2", hmacSecret2, databaseSecret));
+    QVERIFY(!data.addCredential("Short", "id", "short", keyPart));
+    QVERIFY(data.addCredential("Key 1", "id1", hmacSecret1, keyPart));
+    QVERIFY(data.addCredential("Key 2", "id2", hmacSecret2, keyPart));
     QVERIFY(data.isValid());
 
     QVariantMap customData;
@@ -399,18 +399,51 @@ void TestKeys::testFido2KeyData()
     QVERIFY2(loaded.isValid(), qPrintable(error));
     QCOMPARE(loaded.toJson(), data.toJson());
     QCOMPARE(loaded.credentials().first().name, QString("Key 1"));
-    QCOMPARE(loaded.unwrapSecret(hmacSecret1), databaseSecret);
-    QCOMPARE(loaded.unwrapSecret(hmacSecret2), databaseSecret);
-    QVERIFY(loaded.unwrapSecret(QByteArray(Fido2KeyData::SecretSize, '3')).isEmpty());
-    QVERIFY(loaded.unwrapSecret({}).isEmpty());
+    QCOMPARE(loaded.unwrapKeyPart("id1", hmacSecret1), keyPart);
+    QCOMPARE(loaded.unwrapKeyPart("id2", hmacSecret2), keyPart);
+    QVERIFY(loaded.unwrapKeyPart("id1", hmacSecret2) != keyPart);
+    QVERIFY(loaded.unwrapKeyPart("id3", hmacSecret1).isEmpty());
+    QVERIFY(loaded.unwrapKeyPart("id1", {}).isEmpty());
 
     QVERIFY(loaded.removeCredential("id1"));
     QVERIFY(!loaded.removeCredential("id1"));
-    QVERIFY(loaded.unwrapSecret(hmacSecret1).isEmpty());
-    QCOMPARE(loaded.unwrapSecret(hmacSecret2), databaseSecret);
+    QVERIFY(loaded.unwrapKeyPart("id1", hmacSecret1).isEmpty());
+    QCOMPARE(loaded.unwrapKeyPart("id2", hmacSecret2), keyPart);
 
     Fido2KeyData::remove(customData);
     QVERIFY(!Fido2KeyData::isPresent(customData));
+}
+
+void TestKeys::testFido2KeyDataFormat()
+{
+    // The first block is AES-256 of an all-zero block using an all-zero key, ignored members are optional
+    const QByteArray json = R"({
+        "CompatVersion": "1",
+        "Group": [{
+            "ValidationType": "HMAC-SHA512",
+            "ValidationIn": "aWdub3JlZA==",
+            "ValidationOut": "aWdub3JlZA==",
+            "Challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "Factor": [{
+                "Name": "Key",
+                "TypeUUID": "15F77F9D-A65C-4A2E-B2B5-171F7B2DF41A",
+                "KeyType": "AES-CBC",
+                "KeySalt": "AAAAAAAAAAAAAAAAAAAAAA==",
+                "WrappedKey": "%1",
+                "CredentialID": "aWQ="
+            }]
+        }]
+    })";
+    const auto firstBlock = QByteArray::fromHex("dc95c078a2408989ad48a21492842087");
+    const auto wrappedKey = firstBlock + QByteArray(16, '\0');
+
+    QString error;
+    const auto data = Fido2KeyData::fromJson(QByteArray(json).replace("%1", wrappedKey.toBase64()), &error);
+    QVERIFY2(data.isValid(), qPrintable(error));
+    QCOMPARE(data.credentialIds(), QList<QByteArray>{"id"});
+    const auto keyPart = data.unwrapKeyPart("id", QByteArray(32, '\0'));
+    QCOMPARE(keyPart.size(), 32);
+    QCOMPARE(keyPart.left(16), QByteArray(16, '\0'));
 }
 
 void TestKeys::testFido2KeyDataInvalid()
@@ -428,19 +461,25 @@ void TestKeys::testFido2KeyDataInvalid_data()
 
     auto data = Fido2KeyData::create();
     QTest::newRow("No credentials") << data.toJson();
-    QVERIFY(data.addCredential("Key", "id", QByteArray(32, '1'), QByteArray(32, 'd')));
+    QVERIFY(data.addCredential("Key", "id", QByteArray(32, '1'), QByteArray(32, 'k')));
     const auto valid = data.toJson();
     QVERIFY(Fido2KeyData::fromJson(valid).isValid());
 
     QTest::newRow("Empty") << QByteArray();
-    QTest::newRow("Not JSON") << QByteArray("<xml/>");
+    QTest::newRow("Not JSON") << QByteArray("<FactorInfo/>");
     QTest::newRow("Truncated") << valid.chopped(1);
-    QTest::newRow("Unsupported version") << QByteArray(valid).replace("\"version\":1", "\"version\":2");
-    QTest::newRow("Missing salt") << QByteArray(valid).replace("\"salt\"", "\"tlas\"");
-    QTest::newRow("Missing relying party") << QByteArray(valid).replace("\"rpId\"", "\"dIpr\"");
-    QTest::newRow("Invalid credential id") << QByteArray(valid).replace("\"id\":\"", "\"id\":\"!");
-    QTest::newRow("Invalid nonce") << QByteArray(valid).replace("\"nonce\":\"", "\"nonce\":\"AAAA");
-    QTest::newRow("Invalid secret") << QByteArray(valid).replace("\"wrappedSecret\":\"", "\"wrappedSecret\":\"AAAA");
+    QTest::newRow("Unsupported version") << QByteArray(valid).replace(R"("CompatVersion":"1")",
+                                                                      R"("CompatVersion":"2")");
+    QTest::newRow("Comprehensive") << QByteArray(valid).replace(R"({"CompatVersion")",
+                                                                R"({"Comprehensive":true,"CompatVersion")");
+    QTest::newRow("Multiple groups") << QByteArray(valid).replace(R"("Group":[)", R"("Group":[{},)");
+    QTest::newRow("Missing challenge") << QByteArray(valid).replace("Challenge", "Unknown");
+    QTest::newRow("Unsupported factor") << QByteArray(valid).replace("15f77f9d-a65c-4a2e-b2b5-171f7b2df41a",
+                                                                     "c127a67f-be51-4bba-ac6f-7351e8a70ba0");
+    QTest::newRow("Unsupported key type") << QByteArray(valid).replace("AES-CBC", "Unknown");
+    QTest::newRow("Invalid credential id") << QByteArray(valid).replace(R"("CredentialID":")", R"("CredentialID":"!)");
+    QTest::newRow("Invalid key salt") << QByteArray(valid).replace(R"("KeySalt":")", R"("KeySalt":"AAAA)");
+    QTest::newRow("Invalid wrapped key") << QByteArray(valid).replace(R"("WrappedKey":")", R"("WrappedKey":"AAAA)");
 }
 
 void TestKeys::testFido2Database()
@@ -561,7 +600,15 @@ void TestKeys::testFido2Serialization()
     QVERIFY(restoredKey->challenge("challenge"));
     QCOMPARE(restoredKey->rawKey(), fido2Key->rawKey());
 
-    // Different challenges have different responses
-    QVERIFY(restoredKey->challenge("other"));
-    QVERIFY(restoredKey->rawKey() != fido2Key->rawKey());
+    // The key part is appended to the other components of the composite key
+    const auto passwordKey = QSharedPointer<PasswordKey>::create("password");
+    compositeKey->addKey(passwordKey);
+    AesKdf kdf(false);
+    kdf.setRounds(1);
+    kdf.randomizeSeed();
+    QByteArray transformed;
+    QVERIFY(compositeKey->transform(kdf, transformed));
+    QByteArray expected;
+    QVERIFY(kdf.transform(CryptoHash::hash(passwordKey->rawKey() + fido2Key->rawKey(), CryptoHash::Sha256), expected));
+    QCOMPARE(transformed, expected);
 }

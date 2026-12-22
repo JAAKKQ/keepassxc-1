@@ -50,7 +50,7 @@ public:
                          const QList<QByteArray>& credentialIds,
                          const QByteArray& salt,
                          const QString& pin,
-                         QByteArray& hmacSecret,
+                         Credential& credential,
                          QString* error = nullptr) override;
 
 private:

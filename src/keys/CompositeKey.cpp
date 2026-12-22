@@ -143,6 +143,8 @@ bool CompositeKey::challenge(const QByteArray& seed, QByteArray& result, QString
     }
 
     CryptoHash cryptoHash(CryptoHash::Sha256);
+    bool hasResponse = false;
+    QByteArray keyParts;
 
     for (const auto& key : m_challengeResponseKeys) {
         // if the device isn't present or fails, return an error
@@ -153,10 +155,16 @@ bool CompositeKey::challenge(const QByteArray& seed, QByteArray& result, QString
             qWarning() << "Failed to issue challenge: " << key->error();
             return false;
         }
-        cryptoHash.addData(key->rawKey());
+        if (key->uuid() == Fido2Key::UUID) {
+            // Key parts of the multifactor format are added to the composite key as they are
+            keyParts.append(key->rawKey());
+        } else {
+            cryptoHash.addData(key->rawKey());
+            hasResponse = true;
+        }
     }
 
-    result = cryptoHash.result();
+    result = (hasResponse ? cryptoHash.result() : QByteArray()) + keyParts;
     return true;
 }
 

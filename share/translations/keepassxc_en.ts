@@ -4779,7 +4779,7 @@ This will leave your passwords and sensitive information vulnerable!
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The security key could not decrypt the database secret.</source>
+        <source>Multiple security keys found. Please connect only the key you want to use.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4867,19 +4867,23 @@ If the security key was lost or stolen, remove all FIDO2 security keys and regis
 <context>
     <name>Fido2KeyData</name>
     <message>
-        <source>Invalid FIDO2 key information</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Unsupported FIDO2 key information version</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Invalid FIDO2 credential</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Incomplete FIDO2 key information</source>
+        <source>Invalid authentication factor information</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unsupported authentication factor information</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unsupported authentication factor type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Incomplete authentication factor information</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

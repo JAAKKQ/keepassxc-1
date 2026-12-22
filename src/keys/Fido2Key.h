@@ -24,8 +24,8 @@
 /**
  * Challenge-response key backed by one of several FIDO2 security keys.
  *
- * The database secret is recovered from a security key once and kept in memory, so
- * that saving the database does not require touching the security key again.
+ * The key part is recovered from a security key once and kept in memory, so that
+ * saving the database does not require touching the security key again.
  */
 class Fido2Key : public ChallengeResponseKey
 {
@@ -58,8 +58,7 @@ private:
 
     Fido2KeyData m_data;
     QString m_pin;
-    Botan::secure_vector<char> m_secret;
-    Botan::secure_vector<char> m_response;
+    Botan::secure_vector<char> m_keyPart;
 };
 
 #endif // KEEPASSXC_FIDO2KEY_H

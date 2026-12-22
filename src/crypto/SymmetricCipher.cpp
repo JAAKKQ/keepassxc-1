@@ -202,6 +202,8 @@ QString SymmetricCipher::modeToString(const Mode mode)
         return QStringLiteral("AES-128/CBC");
     case Aes256_CBC:
         return QStringLiteral("AES-256/CBC");
+    case Aes256_CBC_NoPadding:
+        return QStringLiteral("AES-256/CBC/NoPadding");
     case Aes128_CTR:
         return QStringLiteral("CTR(AES-128)");
     case Aes256_CTR:
@@ -225,6 +227,7 @@ int SymmetricCipher::defaultIvSize(Mode mode)
     switch (mode) {
     case Aes128_CBC:
     case Aes256_CBC:
+    case Aes256_CBC_NoPadding:
     case Aes128_CTR:
     case Aes256_CTR:
     case Aes256_GCM:
@@ -245,6 +248,7 @@ int SymmetricCipher::keySize(Mode mode)
     case Aes128_CTR:
         return 16;
     case Aes256_CBC:
+    case Aes256_CBC_NoPadding:
     case Aes256_CTR:
     case Aes256_GCM:
     case Twofish_CBC:
@@ -261,6 +265,7 @@ int SymmetricCipher::blockSize(Mode mode)
     switch (mode) {
     case Aes128_CBC:
     case Aes256_CBC:
+    case Aes256_CBC_NoPadding:
     case Aes256_GCM:
     case Twofish_CBC:
         return 16;
@@ -279,6 +284,7 @@ int SymmetricCipher::ivSize(Mode mode)
     switch (mode) {
     case Aes128_CBC:
     case Aes256_CBC:
+    case Aes256_CBC_NoPadding:
     case Aes128_CTR:
     case Aes256_CTR:
     case Twofish_CBC:

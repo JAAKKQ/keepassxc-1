@@ -192,7 +192,7 @@ namespace
                           const QList<QByteArray>& credentialIds,
                           const QByteArray& salt,
                           const char* pin,
-                          QByteArray& hmacSecret)
+                          Fido2::Credential& credential)
     {
         const auto assertion = newAssertion(relyingPartyId, credentialIds);
         if (!assertion) {
@@ -217,8 +217,18 @@ namespace
             || fido_assert_hmac_secret_len(assertion.get(), 0) != static_cast<size_t>(HmacSecretSize)) {
             return FIDO_ERR_UNSUPPORTED_EXTENSION;
         }
-        hmacSecret =
+        credential.hmacSecret =
             QByteArray(reinterpret_cast<const char*>(fido_assert_hmac_secret_ptr(assertion.get(), 0)), HmacSecretSize);
+
+        // Authenticators may omit the credential id if only one was requested
+        if (fido_assert_id_len(assertion.get(), 0) > 0) {
+            credential.id = QByteArray(reinterpret_cast<const char*>(fido_assert_id_ptr(assertion.get(), 0)),
+                                       static_cast<int>(fido_assert_id_len(assertion.get(), 0)));
+        } else if (credentialIds.size() == 1) {
+            credential.id = credentialIds.first();
+        } else {
+            return FIDO_ERR_INVALID_CREDENTIAL;
+        }
         return FIDO_OK;
     }
 
@@ -348,7 +358,11 @@ Fido2::Result Fido2::createCredential(const QString& relyingPartyId,
             cred.get(), bytes(userId), userId.size(), userName.constData(), userName.constData(), nullptr);
     }
     if (code == FIDO_OK) {
-        code = fido_cred_set_extensions(cred.get(), FIDO_EXT_HMAC_SECRET);
+        code = fido_cred_set_extensions(cred.get(), FIDO_EXT_HMAC_SECRET | FIDO_EXT_CRED_PROTECT);
+    }
+    if (code == FIDO_OK) {
+        // Never reveal or use the credential without user verification
+        code = fido_cred_set_prot(cred.get(), FIDO_CRED_PROT_UV_REQUIRED);
     }
     if (code == FIDO_OK && windowsHello) {
         // webauthn.dll ignores hmac-secret unless a discoverable credential is requested
@@ -383,7 +397,7 @@ Fido2::Result Fido2::createCredential(const QString& relyingPartyId,
         QByteArray(reinterpret_cast<const char*>(fido_cred_id_ptr(cred.get())), fido_cred_id_len(cred.get()));
 
     // Also proves that the security key supports the extension before relying on it
-    code = requestHmacSecret(device, relyingPartyId, {credential.id}, salt, pinBuffer.get(), credential.hmacSecret);
+    code = requestHmacSecret(device, relyingPartyId, {credential.id}, salt, pinBuffer.get(), credential);
     if (code == FIDO_ERR_UNSUPPORTED_EXTENSION) {
         if (error) {
             *error = tr("This security key does not support the hmac-secret extension.");
@@ -412,14 +426,14 @@ Fido2::Result Fido2::createCredential(const QString& relyingPartyId,
  * @param credentialIds acceptable credentials
  * @param salt input for the hmac-secret extension
  * @param pin PIN of the security key, ignored if the platform handles it
- * @param hmacSecret hmac-secret output
+ * @param credential credential that was used and its hmac-secret output
  * @param error detailed error message
  */
 Fido2::Result Fido2::getHmacSecret(const QString& relyingPartyId,
                                    const QList<QByteArray>& credentialIds,
                                    const QByteArray& salt,
                                    const QString& pin,
-                                   QByteArray& hmacSecret,
+                                   Credential& credential,
                                    QString* error)
 {
 #ifdef KPXC_FEATURE_FIDO2
@@ -440,7 +454,14 @@ Fido2::Result Fido2::getHmacSecret(const QString& relyingPartyId,
         const PinBuffer pinBuffer(windowsHello ? QString() : pin);
         InteractionGuard guard(this);
         return toResult(
-            requestHmacSecret(device.get(), relyingPartyId, credentialIds, salt, pinBuffer.get(), hmacSecret), error);
+            requestHmacSecret(device.get(), relyingPartyId, credentialIds, salt, pinBuffer.get(), credential), error);
+    }
+    if (devices.size() > 1) {
+        // Protected credentials cannot be discovered without a PIN, which must not be tried on every device
+        if (error) {
+            *error = tr("Multiple security keys found. Please connect only the key you want to use.");
+        }
+        return Result::Error;
     }
     return Result::NoCredential;
 #else
@@ -448,7 +469,7 @@ Fido2::Result Fido2::getHmacSecret(const QString& relyingPartyId,
     Q_UNUSED(credentialIds)
     Q_UNUSED(salt)
     Q_UNUSED(pin)
-    Q_UNUSED(hmacSecret)
+    Q_UNUSED(credential)
     if (error) {
         *error = tr("This version of KeePassXC was built without FIDO2 support.");
     }

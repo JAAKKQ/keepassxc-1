@@ -18,7 +18,6 @@
 #include "Fido2Key.h"
 
 #include "core/AsyncTask.h"
-#include "crypto/CryptoHash.h"
 #include "crypto/Random.h"
 #include "keys/drivers/Fido2.h"
 
@@ -32,40 +31,39 @@ Fido2Key::Fido2Key(const Fido2KeyData& data, const QString& pin)
 }
 
 /**
- * Create a key with a new random database secret and no registered security keys.
+ * Create a key with a new random key part and no registered security keys.
  */
 QSharedPointer<Fido2Key> Fido2Key::create()
 {
     auto key = QSharedPointer<Fido2Key>::create(Fido2KeyData::create());
-    const auto secret = randomGen()->randomArray(Fido2KeyData::SecretSize);
-    key->m_secret.assign(secret.begin(), secret.end());
+    const auto keyPart = randomGen()->randomArray(Fido2KeyData::KeyPartSize);
+    key->m_keyPart.assign(keyPart.begin(), keyPart.end());
     return key;
 }
 
 QByteArray Fido2Key::rawKey() const
 {
-    return {m_response.data(), static_cast<int>(m_response.size())};
+    return {m_keyPart.data(), static_cast<int>(m_keyPart.size())};
 }
 
 /**
- * Compute HMAC-SHA256(database secret, challenge), asking for a security key if needed.
+ * Make sure the key part is available, asking for a security key if needed.
+ *
+ * The key part does not depend on the challenge. The security key is challenged with the
+ * value stored next to the credentials instead, which allows saving without it.
  */
 bool Fido2Key::challenge(const QByteArray& challenge)
 {
-    m_response.clear();
+    Q_UNUSED(challenge)
     if (!isUnlocked() && !unlock()) {
         return false;
     }
-
     setError({});
-    const auto response =
-        CryptoHash::hmac(challenge, QByteArray(m_secret.data(), static_cast<int>(m_secret.size())), CryptoHash::Sha256);
-    m_response.assign(response.begin(), response.end());
     return true;
 }
 
 /**
- * Recover the database secret using any of the registered security keys.
+ * Recover the key part using any of the registered security keys.
  */
 bool Fido2Key::unlock()
 {
@@ -74,11 +72,11 @@ bool Fido2Key::unlock()
         return false;
     }
 
-    QByteArray hmacSecret;
+    Fido2::Credential credential;
     QString error;
     const auto result = AsyncTask::runAndWaitForFuture([&] {
         return Fido2::instance()->getHmacSecret(
-            m_data.relyingPartyId(), m_data.credentialIds(), m_data.salt(), m_pin, hmacSecret, &error);
+            Fido2KeyData::RelyingPartyId, m_data.credentialIds(), m_data.challenge(), m_pin, credential, &error);
     });
     m_pin.clear();
 
@@ -87,18 +85,18 @@ bool Fido2Key::unlock()
         return false;
     }
 
-    const auto secret = m_data.unwrapSecret(hmacSecret);
-    if (secret.isEmpty()) {
-        setError(Fido2::tr("The security key could not decrypt the database secret."));
+    const auto keyPart = m_data.unwrapKeyPart(credential.id, credential.hmacSecret);
+    if (keyPart.isEmpty()) {
+        setError(Fido2::resultMessage(Fido2::Result::NoCredential));
         return false;
     }
-    m_secret.assign(secret.begin(), secret.end());
+    m_keyPart.assign(keyPart.begin(), keyPart.end());
     return true;
 }
 
 bool Fido2Key::isUnlocked() const
 {
-    return !m_secret.empty();
+    return !m_keyPart.empty();
 }
 
 void Fido2Key::setPin(const QString& pin)
@@ -124,14 +122,11 @@ bool Fido2Key::registerSecurityKey(const QString& name, const QString& pin, QStr
     QString message;
     const auto result = AsyncTask::runAndWaitForFuture([&] {
         return Fido2::instance()->createCredential(
-            m_data.relyingPartyId(), name, m_data.salt(), m_data.credentialIds(), pin, credential, &message);
+            Fido2KeyData::RelyingPartyId, name, m_data.challenge(), m_data.credentialIds(), pin, credential, &message);
     });
 
     if (result == Fido2::Result::Success
-        && m_data.addCredential(name,
-                                credential.id,
-                                credential.hmacSecret,
-                                QByteArray(m_secret.data(), static_cast<int>(m_secret.size())))) {
+        && m_data.addCredential(name, credential.id, credential.hmacSecret, rawKey())) {
         return true;
     }
     if (error) {
@@ -141,7 +136,7 @@ bool Fido2Key::registerSecurityKey(const QString& name, const QString& pin, QStr
 }
 
 /**
- * Remove a security key. This does not change the database secret, a copy of the
+ * Remove a security key. This does not change the key part, a copy of the
  * database made before the removal can still be opened with the removed key.
  */
 bool Fido2Key::removeSecurityKey(const QByteArray& credentialId)
@@ -152,12 +147,12 @@ bool Fido2Key::removeSecurityKey(const QByteArray& credentialId)
 QSharedPointer<Fido2Key> Fido2Key::clone() const
 {
     auto key = QSharedPointer<Fido2Key>::create(m_data);
-    key->m_secret = m_secret;
+    key->m_keyPart = m_keyPart;
     return key;
 }
 
 /**
- * The database secret is not part of the serialized data. Like other hardware keys,
+ * The key part is not part of the serialized data. Like other hardware keys,
  * the security key is still required after restoring the key, e.g. for Quick Unlock.
  */
 QByteArray Fido2Key::serialize() const
@@ -177,7 +172,6 @@ void Fido2Key::deserialize(const QByteArray& data)
         QByteArray json;
         stream >> json;
         m_data = Fido2KeyData::fromJson(json);
-        m_secret.clear();
-        m_response.clear();
+        m_keyPart.clear();
     }
 }

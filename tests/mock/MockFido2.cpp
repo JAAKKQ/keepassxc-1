@@ -89,7 +89,7 @@ Fido2::Result MockFido2::getHmacSecret(const QString& relyingPartyId,
                                        const QList<QByteArray>& credentialIds,
                                        const QByteArray& salt,
                                        const QString& pin,
-                                       QByteArray& hmacSecret,
+                                       Credential& credential,
                                        QString* error)
 {
     Q_UNUSED(relyingPartyId)
@@ -103,7 +103,7 @@ Fido2::Result MockFido2::getHmacSecret(const QString& relyingPartyId,
     }
     for (const auto& id : credentialIds) {
         if (m_credentials.value(id) == m_device) {
-            hmacSecret = computeHmacSecret(id, salt);
+            credential = {id, computeHmacSecret(id, salt)};
             return Result::Success;
         }
     }

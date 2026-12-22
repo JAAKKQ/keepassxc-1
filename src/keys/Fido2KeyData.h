@@ -27,28 +27,34 @@ struct Fido2Credential
 {
     QString name;
     QByteArray id;
-    QByteArray nonce;
-    QByteArray wrappedSecret;
+    QByteArray keySalt;
+    QByteArray wrappedKey;
 };
 
 /**
  * Public description of the FIDO2 credentials that can unlock a database.
  *
- * A random database secret is encrypted (wrapped) once per registered security
- * key, using the output of the hmac-secret extension of that key. Any one of the
- * registered keys can therefore recover the same database secret.
+ * This is the JSON representation of the KeePass multifactor authentication format
+ * (https://github.com/libkeepass/pykeepass/pull/379), restricted to a single group of
+ * FIDO2 factors that is used in addition to the other components of the composite key.
  *
- * Nothing in this structure is confidential. It is stored as JSON in the public
- * custom data of the KDBX 4 header, which is authenticated by the header HMAC.
+ * The group contributes a random key part to the composite key. The key part is
+ * encrypted (wrapped) once per registered security key, using the output of the
+ * hmac-secret extension of that key. Any of the security keys can recover it.
+ *
+ * The optional validation values of the format are neither written nor used, since
+ * they allow checking a key part without running the key derivation function.
+ *
+ * Nothing in this structure is confidential. It is stored in the public custom data
+ * of the KDBX 4 header, which is authenticated by the header HMAC.
  */
 class Fido2KeyData
 {
 public:
     static const QString PublicCustomDataKey;
-    static const QString DefaultRelyingPartyId;
-    static constexpr int Version = 1;
-    static constexpr int SecretSize = 32;
-    static constexpr int SaltSize = 32;
+    static const QString RelyingPartyId;
+    static constexpr int KeyPartSize = 32;
+    static constexpr int ChallengeSize = 32;
 
     static Fido2KeyData create();
     static Fido2KeyData fromJson(const QByteArray& json, QString* error = nullptr);
@@ -60,22 +66,20 @@ public:
     static void remove(QVariantMap& publicCustomData);
 
     bool isValid() const;
-    QString relyingPartyId() const;
-    QByteArray salt() const;
+    QByteArray challenge() const;
 
     const QList<Fido2Credential>& credentials() const;
     QList<QByteArray> credentialIds() const;
     bool addCredential(const QString& name,
                        const QByteArray& credentialId,
                        const QByteArray& hmacSecret,
-                       const QByteArray& databaseSecret);
+                       const QByteArray& keyPart);
     bool removeCredential(const QByteArray& credentialId);
 
-    QByteArray unwrapSecret(const QByteArray& hmacSecret) const;
+    QByteArray unwrapKeyPart(const QByteArray& credentialId, const QByteArray& hmacSecret) const;
 
 private:
-    QString m_relyingPartyId;
-    QByteArray m_salt;
+    QByteArray m_challenge;
     QList<Fido2Credential> m_credentials;
 };
 

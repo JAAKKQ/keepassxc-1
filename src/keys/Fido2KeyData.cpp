@@ -25,12 +25,15 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
-const QString Fido2KeyData::PublicCustomDataKey = QStringLiteral("KPXC_FIDO2");
-const QString Fido2KeyData::DefaultRelyingPartyId = QStringLiteral("keepassxc.org");
+const QString Fido2KeyData::PublicCustomDataKey = QStringLiteral("authentication_factors");
+const QString Fido2KeyData::RelyingPartyId = QStringLiteral("fido2.keepass.nodomain");
 
 namespace
 {
-    constexpr int GcmTagSize = 16;
+    const QString CompatVersion = QStringLiteral("1");
+    const QString Fido2Es256Uuid = QStringLiteral("15f77f9d-a65c-4a2e-b2b5-171f7b2df41a");
+    const QString KeyTypeAesCbc = QStringLiteral("AES-CBC");
+    constexpr int KeySaltSize = 16;
 
     QString encode(const QByteArray& data)
     {
@@ -53,13 +56,12 @@ namespace
 } // namespace
 
 /**
- * Create an empty set of credentials with a new random salt.
+ * Create an empty set of credentials with a new random challenge.
  */
 Fido2KeyData Fido2KeyData::create()
 {
     Fido2KeyData data;
-    data.m_relyingPartyId = DefaultRelyingPartyId;
-    data.m_salt = randomGen()->randomArray(SaltSize);
+    data.m_challenge = randomGen()->randomArray(ChallengeSize);
     return data;
 }
 
@@ -67,28 +69,36 @@ Fido2KeyData Fido2KeyData::fromJson(const QByteArray& json, QString* error)
 {
     const auto root = QJsonDocument::fromJson(json).object();
     if (root.isEmpty()) {
-        setError(error, QCoreApplication::translate("Fido2KeyData", "Invalid FIDO2 key information"));
+        setError(error, QCoreApplication::translate("Fido2KeyData", "Invalid authentication factor information"));
         return {};
     }
-    if (root.value("version").toInt() != Version) {
-        setError(error, QCoreApplication::translate("Fido2KeyData", "Unsupported FIDO2 key information version"));
+
+    const auto groups = root.value("Group").toArray();
+    if (root.value("CompatVersion").toString() != CompatVersion || root.value("Comprehensive").toBool()
+        || groups.size() != 1) {
+        setError(error, QCoreApplication::translate("Fido2KeyData", "Unsupported authentication factor information"));
         return {};
     }
 
     Fido2KeyData data;
-    data.m_relyingPartyId = root.value("rpId").toString();
-    data.m_salt = decode(root.value("salt"));
+    const auto group = groups.first().toObject();
+    data.m_challenge = decode(group.value("Challenge"));
 
-    const auto credentials = root.value("credentials").toArray();
-    for (const auto& value : credentials) {
-        const auto object = value.toObject();
-        Fido2Credential credential{object.value("name").toString(),
-                                   decode(object.value("id")),
-                                   decode(object.value("nonce")),
-                                   decode(object.value("wrappedSecret"))};
-        if (credential.id.isEmpty()
-            || credential.nonce.size() != SymmetricCipher::defaultIvSize(SymmetricCipher::Aes256_GCM)
-            || credential.wrappedSecret.size() != SecretSize + GcmTagSize) {
+    const auto factors = group.value("Factor").toArray();
+    for (const auto& value : factors) {
+        const auto factor = value.toObject();
+        if (factor.value("TypeUUID").toString().toLower() != Fido2Es256Uuid
+            || factor.value("KeyType").toString() != KeyTypeAesCbc) {
+            setError(error, QCoreApplication::translate("Fido2KeyData", "Unsupported authentication factor type"));
+            return {};
+        }
+
+        const Fido2Credential credential{factor.value("Name").toString(),
+                                         decode(factor.value("CredentialID")),
+                                         decode(factor.value("KeySalt")),
+                                         decode(factor.value("WrappedKey"))};
+        if (credential.id.isEmpty() || credential.keySalt.size() != KeySaltSize
+            || credential.wrappedKey.size() != KeyPartSize) {
             setError(error, QCoreApplication::translate("Fido2KeyData", "Invalid FIDO2 credential"));
             return {};
         }
@@ -96,7 +106,7 @@ Fido2KeyData Fido2KeyData::fromJson(const QByteArray& json, QString* error)
     }
 
     if (!data.isValid()) {
-        setError(error, QCoreApplication::translate("Fido2KeyData", "Incomplete FIDO2 key information"));
+        setError(error, QCoreApplication::translate("Fido2KeyData", "Incomplete authentication factor information"));
         return {};
     }
     return data;
@@ -104,16 +114,18 @@ Fido2KeyData Fido2KeyData::fromJson(const QByteArray& json, QString* error)
 
 QByteArray Fido2KeyData::toJson() const
 {
-    QJsonArray credentials;
+    QJsonArray factors;
     for (const auto& credential : m_credentials) {
-        credentials.append(QJsonObject{{"name", credential.name},
-                                       {"id", encode(credential.id)},
-                                       {"nonce", encode(credential.nonce)},
-                                       {"wrappedSecret", encode(credential.wrappedSecret)}});
+        factors.append(QJsonObject{{"Name", credential.name},
+                                   {"TypeUUID", Fido2Es256Uuid},
+                                   {"KeyType", KeyTypeAesCbc},
+                                   {"KeySalt", encode(credential.keySalt)},
+                                   {"WrappedKey", encode(credential.wrappedKey)},
+                                   {"CredentialID", encode(credential.id)}});
     }
 
-    const QJsonObject root{
-        {"version", Version}, {"rpId", m_relyingPartyId}, {"salt", encode(m_salt)}, {"credentials", credentials}};
+    const QJsonObject group{{"Challenge", encode(m_challenge)}, {"Factor", factors}};
+    const QJsonObject root{{"CompatVersion", CompatVersion}, {"Group", QJsonArray{group}}};
     return QJsonDocument(root).toJson(QJsonDocument::Compact);
 }
 
@@ -139,17 +151,15 @@ void Fido2KeyData::remove(QVariantMap& publicCustomData)
 
 bool Fido2KeyData::isValid() const
 {
-    return !m_relyingPartyId.isEmpty() && m_salt.size() == SaltSize && !m_credentials.isEmpty();
+    return m_challenge.size() == ChallengeSize && !m_credentials.isEmpty();
 }
 
-QString Fido2KeyData::relyingPartyId() const
+/**
+ * Input for the hmac-secret extension, shared by all credentials.
+ */
+QByteArray Fido2KeyData::challenge() const
 {
-    return m_relyingPartyId;
-}
-
-QByteArray Fido2KeyData::salt() const
-{
-    return m_salt;
+    return m_challenge;
 }
 
 const QList<Fido2Credential>& Fido2KeyData::credentials() const
@@ -167,32 +177,32 @@ QList<QByteArray> Fido2KeyData::credentialIds() const
 }
 
 /**
- * Wrap the database secret for a security key and add it to the list of credentials.
+ * Wrap the key part for a security key and add it to the list of credentials.
  *
  * @param name user visible name of the security key
  * @param credentialId FIDO2 credential id
- * @param hmacSecret hmac-secret output of the credential for \link salt()
- * @param databaseSecret secret shared by all credentials
+ * @param hmacSecret hmac-secret output of the credential for \link challenge()
+ * @param keyPart composite key part shared by all credentials
  * @return true on success
  */
 bool Fido2KeyData::addCredential(const QString& name,
                                  const QByteArray& credentialId,
                                  const QByteArray& hmacSecret,
-                                 const QByteArray& databaseSecret)
+                                 const QByteArray& keyPart)
 {
-    if (credentialId.isEmpty() || hmacSecret.size() != SecretSize || databaseSecret.size() != SecretSize) {
+    if (credentialId.isEmpty() || hmacSecret.size() != KeyPartSize || keyPart.size() != KeyPartSize) {
         return false;
     }
 
-    const auto nonce = randomGen()->randomArray(SymmetricCipher::defaultIvSize(SymmetricCipher::Aes256_GCM));
-    auto wrappedSecret = databaseSecret;
+    const auto keySalt = randomGen()->randomArray(KeySaltSize);
+    auto wrappedKey = keyPart;
     SymmetricCipher cipher;
-    if (!cipher.init(SymmetricCipher::Aes256_GCM, SymmetricCipher::Encrypt, hmacSecret, nonce)
-        || !cipher.finish(wrappedSecret)) {
+    if (!cipher.init(SymmetricCipher::Aes256_CBC_NoPadding, SymmetricCipher::Encrypt, hmacSecret, keySalt)
+        || !cipher.finish(wrappedKey) || wrappedKey.size() != KeyPartSize) {
         return false;
     }
 
-    m_credentials.append({name, credentialId, nonce, wrappedSecret});
+    m_credentials.append({name, credentialId, keySalt, wrappedKey});
     return true;
 }
 
@@ -202,25 +212,28 @@ bool Fido2KeyData::removeCredential(const QByteArray& credentialId)
 }
 
 /**
- * Recover the database secret from the hmac-secret output of any registered key.
+ * Recover the key part from the hmac-secret output of a registered security key.
  *
- * Authenticators may omit the credential id from their response, so the matching
- * credential is found by authenticated decryption instead.
+ * The key part is not authenticated. A wrong hmac-secret results in a wrong key part,
+ * which is detected when the database is decrypted.
  *
- * @return database secret or an empty array if no credential matches
+ * @return key part or an empty array if the credential is unknown
  */
-QByteArray Fido2KeyData::unwrapSecret(const QByteArray& hmacSecret) const
+QByteArray Fido2KeyData::unwrapKeyPart(const QByteArray& credentialId, const QByteArray& hmacSecret) const
 {
-    if (hmacSecret.size() != SecretSize) {
+    if (hmacSecret.size() != KeyPartSize) {
         return {};
     }
 
     for (const auto& credential : m_credentials) {
-        auto secret = credential.wrappedSecret;
+        if (credential.id != credentialId) {
+            continue;
+        }
+        auto keyPart = credential.wrappedKey;
         SymmetricCipher cipher;
-        if (cipher.init(SymmetricCipher::Aes256_GCM, SymmetricCipher::Decrypt, hmacSecret, credential.nonce)
-            && cipher.finish(secret) && secret.size() == SecretSize) {
-            return secret;
+        if (cipher.init(SymmetricCipher::Aes256_CBC_NoPadding, SymmetricCipher::Decrypt, hmacSecret, credential.keySalt)
+            && cipher.finish(keyPart)) {
+            return keyPart;
         }
     }
     return {};

@@ -36,6 +36,7 @@ private slots:
     void testFileKeyError();
     void testCompositeKeyComponents();
     void testFido2KeyData();
+    void testFido2KeyDataFormat();
     void testFido2KeyDataInvalid();
     void testFido2KeyDataInvalid_data();
     void testFido2Database();
