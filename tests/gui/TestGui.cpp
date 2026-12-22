@@ -22,6 +22,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QDialog>
+#include <QInputDialog>
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
@@ -53,6 +54,7 @@
 #include "gui/ShortcutSettingsPage.h"
 #include "gui/TotpDialog.h"
 #include "gui/TotpSetupDialog.h"
+#include "gui/databasekey/Fido2EditWidget.h"
 #include "gui/databasekey/KeyFileEditWidget.h"
 #include "gui/databasekey/PasswordEditWidget.h"
 #include "gui/dbsettings/DatabaseSettingsDialog.h"
@@ -65,7 +67,9 @@
 #include "gui/remote/RemoteHandler.h"
 #include "gui/tag/TagsEdit.h"
 #include "gui/wizard/NewDatabaseWizard.h"
+#include "keys/Fido2Key.h"
 #include "keys/FileKey.h"
+#include "mock/MockFido2.h"
 #include "mock/MockRemoteProcess.h"
 
 #define TEST_MODAL_NO_WAIT(TEST_CODE)                                                                                  \
@@ -1964,6 +1968,71 @@ void TestGui::testDatabaseSettings()
 
     // 5 Cleanup
     config()->set(Config::AutoSaveAfterEveryChange, false);
+}
+
+void TestGui::testFido2SecurityKeys()
+{
+    MockFido2 fido2({});
+
+    // Register two security keys in the database settings
+    triggerAction("actionDatabaseSettings");
+    auto* dbSettingsDialog = m_dbWidget->findChild<QWidget*>("databaseSettingsDialog");
+    dbSettingsDialog->findChild<CategoryListWidget*>("categoryList")->setCurrentCategory(1);
+    auto* additionalOptionsButton = dbSettingsDialog->findChild<QPushButton*>("additionalKeyOptionsToggle");
+    QVERIFY(additionalOptionsButton);
+    QTest::mouseClick(additionalOptionsButton, Qt::LeftButton);
+    QApplication::processEvents();
+
+    auto* fido2EditWidget = dbSettingsDialog->findChild<Fido2EditWidget*>();
+    QVERIFY(fido2EditWidget);
+    fido2EditWidget->findChild<QPushButton*>("addButton")->click();
+    QApplication::processEvents();
+    auto* registerButton = fido2EditWidget->findChild<QPushButton*>("registerKeyButton");
+    QVERIFY(registerButton);
+
+    auto registerSecurityKey = [&](const QByteArray& device, const QString& name) {
+        fido2.connectDevice(device);
+        QTimer::singleShot(0, this, [name] {
+            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->setTextValue(name);
+            dialog->accept();
+        });
+        registerButton->click();
+    };
+    auto* securityKeysList = fido2EditWidget->findChild<QListWidget*>("securityKeysListWidget");
+    registerSecurityKey("device1", "Main key");
+    QCOMPARE(securityKeysList->count(), 1);
+    registerSecurityKey("device2", "Backup key");
+    QCOMPARE(securityKeysList->count(), 2);
+    QCOMPARE(securityKeysList->item(1)->text(), QString("Backup key"));
+
+    dbSettingsDialog->findChild<QDialogButtonBox*>("buttonBox")->button(QDialogButtonBox::Ok)->click();
+    QTRY_VERIFY(m_db->isModified());
+    QVERIFY(Fido2KeyData::isPresent(m_db->publicCustomData()));
+
+    // Saving and locking works without the security key
+    fido2.disconnectDevice();
+    triggerAction("actionDatabaseSave");
+    QTRY_VERIFY(!m_db->isModified());
+    triggerAction("actionLockAllDatabases");
+    QTRY_VERIFY(m_dbWidget->isLocked());
+
+    // Unlocking fails without it and succeeds with any registered security key
+    auto* editPassword = m_dbWidget->findChild<QWidget*>("databaseOpenWidget")
+                             ->findChild<PasswordWidget*>("editPassword")
+                             ->findChild<QLineEdit*>("passwordEdit");
+    QVERIFY(editPassword);
+    QTest::keyClicks(editPassword, "a");
+    QTest::keyClick(editPassword, Qt::Key_Enter);
+    QVERIFY(m_dbWidget->isLocked());
+
+    fido2.connectDevice("device2");
+    editPassword->setText("a");
+    QTest::keyClick(editPassword, Qt::Key_Enter);
+    QTRY_VERIFY(!m_dbWidget->isLocked());
+    m_db = m_dbWidget->database();
+    QVERIFY(m_db->key()->getChallengeResponseKey(Fido2Key::UUID));
 }
 
 void TestGui::testDatabaseLocking()

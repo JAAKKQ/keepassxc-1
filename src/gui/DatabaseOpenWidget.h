@@ -28,6 +28,7 @@
 #include "osutils/DeviceListener.h"
 
 class CompositeKey;
+class Fido2Key;
 class Database;
 class QFile;
 
@@ -65,6 +66,8 @@ protected:
     bool event(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     QSharedPointer<CompositeKey> buildDatabaseKey();
+    bool addFido2Key(const QSharedPointer<CompositeKey>& databaseKey);
+    bool requestFido2Pin(const QSharedPointer<Fido2Key>& key);
     void setUserInteractionLock(bool state);
 
     const QScopedPointer<Ui::DatabaseOpenWidget> m_ui;

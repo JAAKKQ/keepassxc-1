@@ -65,6 +65,7 @@ private slots:
     void testSaveBackupPath();
     void testSaveBackupPath_data();
     void testDatabaseSettings();
+    void testFido2SecurityKeys();
     void testDatabaseLocking();
     void testDragAndDropKdbxFiles();
     void testSortGroups();

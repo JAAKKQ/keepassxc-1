@@ -28,6 +28,11 @@ ChallengeResponseKey::ChallengeResponseKey(YubiKeySlot keySlot)
 {
 }
 
+ChallengeResponseKey::ChallengeResponseKey(const QUuid& uuid)
+    : Key(uuid)
+{
+}
+
 QByteArray ChallengeResponseKey::rawKey() const
 {
     return {m_key.data(), static_cast<int>(m_key.size())};

@@ -33,9 +33,11 @@
 #include "format/KeePass2Reader.h"
 #include "format/KeePass2Writer.h"
 #include "keys/CompositeKey.h"
+#include "keys/Fido2Key.h"
 #include "keys/FileKey.h"
 #include "keys/PasswordKey.h"
 #include "mock/MockChallengeResponseKey.h"
+#include "mock/MockFido2.h"
 
 QTEST_GUILESS_MAIN(TestKeys)
 Q_DECLARE_METATYPE(FileKey::Type);
@@ -369,4 +371,197 @@ void TestKeys::testAesKdfSeedSize_data()
     QTest::newRow("31 bytes") << 31 << false;
     QTest::newRow("32 bytes") << 32 << true;
     QTest::newRow("33 bytes") << 33 << false;
+}
+
+void TestKeys::testFido2KeyData()
+{
+    const QByteArray databaseSecret(Fido2KeyData::SecretSize, 'd');
+    const QByteArray hmacSecret1(Fido2KeyData::SecretSize, '1');
+    const QByteArray hmacSecret2(Fido2KeyData::SecretSize, '2');
+
+    auto data = Fido2KeyData::create();
+    QCOMPARE(data.salt().size(), Fido2KeyData::SaltSize);
+    QVERIFY(data.salt() != Fido2KeyData::create().salt());
+    QVERIFY(!data.isValid());
+
+    QVERIFY(!data.addCredential("Short", "id", "short", databaseSecret));
+    QVERIFY(data.addCredential("Key 1", "id1", hmacSecret1, databaseSecret));
+    QVERIFY(data.addCredential("Key 2", "id2", hmacSecret2, databaseSecret));
+    QVERIFY(data.isValid());
+
+    QVariantMap customData;
+    QVERIFY(!Fido2KeyData::isPresent(customData));
+    data.store(customData);
+    QVERIFY(Fido2KeyData::isPresent(customData));
+
+    QString error;
+    auto loaded = Fido2KeyData::load(customData, &error);
+    QVERIFY2(loaded.isValid(), qPrintable(error));
+    QCOMPARE(loaded.toJson(), data.toJson());
+    QCOMPARE(loaded.credentials().first().name, QString("Key 1"));
+    QCOMPARE(loaded.unwrapSecret(hmacSecret1), databaseSecret);
+    QCOMPARE(loaded.unwrapSecret(hmacSecret2), databaseSecret);
+    QVERIFY(loaded.unwrapSecret(QByteArray(Fido2KeyData::SecretSize, '3')).isEmpty());
+    QVERIFY(loaded.unwrapSecret({}).isEmpty());
+
+    QVERIFY(loaded.removeCredential("id1"));
+    QVERIFY(!loaded.removeCredential("id1"));
+    QVERIFY(loaded.unwrapSecret(hmacSecret1).isEmpty());
+    QCOMPARE(loaded.unwrapSecret(hmacSecret2), databaseSecret);
+
+    Fido2KeyData::remove(customData);
+    QVERIFY(!Fido2KeyData::isPresent(customData));
+}
+
+void TestKeys::testFido2KeyDataInvalid()
+{
+    QFETCH(QByteArray, json);
+
+    QString error;
+    QVERIFY(!Fido2KeyData::fromJson(json, &error).isValid());
+    QVERIFY(!error.isEmpty());
+}
+
+void TestKeys::testFido2KeyDataInvalid_data()
+{
+    QTest::addColumn<QByteArray>("json");
+
+    auto data = Fido2KeyData::create();
+    QTest::newRow("No credentials") << data.toJson();
+    QVERIFY(data.addCredential("Key", "id", QByteArray(32, '1'), QByteArray(32, 'd')));
+    const auto valid = data.toJson();
+    QVERIFY(Fido2KeyData::fromJson(valid).isValid());
+
+    QTest::newRow("Empty") << QByteArray();
+    QTest::newRow("Not JSON") << QByteArray("<xml/>");
+    QTest::newRow("Truncated") << valid.chopped(1);
+    QTest::newRow("Unsupported version") << QByteArray(valid).replace("\"version\":1", "\"version\":2");
+    QTest::newRow("Missing salt") << QByteArray(valid).replace("\"salt\"", "\"tlas\"");
+    QTest::newRow("Missing relying party") << QByteArray(valid).replace("\"rpId\"", "\"dIpr\"");
+    QTest::newRow("Invalid credential id") << QByteArray(valid).replace("\"id\":\"", "\"id\":\"!");
+    QTest::newRow("Invalid nonce") << QByteArray(valid).replace("\"nonce\":\"", "\"nonce\":\"AAAA");
+    QTest::newRow("Invalid secret") << QByteArray(valid).replace("\"wrappedSecret\":\"", "\"wrappedSecret\":\"AAAA");
+}
+
+void TestKeys::testFido2Database()
+{
+    MockFido2 fido2("1234");
+
+    // Registration reports errors and refuses to add the same device twice
+    auto fido2Key = Fido2Key::create();
+    QString error;
+    QVERIFY(!fido2Key->registerSecurityKey("Key 1", "1234", &error));
+    QVERIFY(!error.isEmpty());
+    fido2.connectDevice("device1");
+    QVERIFY(!fido2Key->registerSecurityKey("Key 1", "wrong", &error));
+    QVERIFY(fido2Key->registerSecurityKey("Key 1", "1234", &error));
+    QVERIFY(!fido2Key->registerSecurityKey("Key 1", "1234", &error));
+    fido2.connectDevice("device2");
+    QVERIFY(fido2Key->registerSecurityKey("Key 2", "1234", &error));
+    QCOMPARE(fido2Key->data().credentials().size(), 2);
+
+    auto passwordKey = QSharedPointer<PasswordKey>::create("password");
+    auto compositeKey = QSharedPointer<CompositeKey>::create();
+    compositeKey->addKey(passwordKey);
+    compositeKey->addChallengeResponseKey(fido2Key);
+
+    // Saving does not require a security key
+    fido2.disconnectDevice();
+    auto db = QSharedPointer<Database>::create();
+    auto kdf = KeePass2::uuidToKdf(KeePass2::KDF_AES_KDBX4);
+    kdf->setRounds(1);
+    db->setKdf(kdf);
+    QVERIFY(db->setKey(compositeKey));
+    fido2Key->data().store(db->publicCustomData());
+    QBuffer buffer;
+    QVERIFY(buffer.open(QBuffer::ReadWrite));
+    KeePass2Writer writer;
+    QVERIFY2(writer.writeDatabase(&buffer, db.data()), qPrintable(writer.errorString()));
+    QCOMPARE(fido2.hmacRequests(), 0);
+
+    auto open = [&](const QByteArray& device, const QString& pin, const QString& password, QString& openError) {
+        fido2.connectDevice(device);
+        // Only the public header is available before unlocking
+        KeePass2Reader reader;
+        buffer.seek(0);
+        auto header = QSharedPointer<Database>::create();
+        if (!reader.readDatabase(&buffer, {}, header.data())) {
+            openError = reader.errorString();
+            return QSharedPointer<Database>();
+        }
+
+        auto key = QSharedPointer<CompositeKey>::create();
+        key->addKey(QSharedPointer<PasswordKey>::create(password));
+        key->addChallengeResponseKey(
+            QSharedPointer<Fido2Key>::create(Fido2KeyData::load(header->publicCustomData()), pin));
+        buffer.seek(0);
+        auto opened = QSharedPointer<Database>::create();
+        if (!reader.readDatabase(&buffer, key, opened.data())) {
+            openError = reader.errorString();
+            return QSharedPointer<Database>();
+        }
+        return opened;
+    };
+
+    // Any registered device unlocks the database
+    error.clear();
+    QVERIFY2(open("device1", "1234", "password", error), qPrintable(error));
+    auto opened = open("device2", "1234", "password", error);
+    QVERIFY2(opened, qPrintable(error));
+
+    // Everything else does not
+    QVERIFY(!open("device3", "1234", "password", error));
+    QVERIFY(error.contains(Fido2::resultMessage(Fido2::Result::NoCredential)));
+    QVERIFY(!open("device1", "4321", "password", error));
+    QVERIFY(error.contains(Fido2::resultMessage(Fido2::Result::PinInvalid)));
+    QVERIFY(!open("", "1234", "password", error));
+    QVERIFY(error.contains(Fido2::resultMessage(Fido2::Result::NoDevice)));
+    QVERIFY(!open("device1", "1234", "wrong", error));
+
+    // The password alone is not sufficient
+    buffer.seek(0);
+    auto passwordOnly = QSharedPointer<CompositeKey>::create();
+    passwordOnly->addKey(passwordKey);
+    KeePass2Reader reader;
+    QVERIFY(!reader.readDatabase(&buffer, passwordOnly, QSharedPointer<Database>::create().data()));
+
+    // An opened database can be saved without the device and keeps its public information
+    fido2.disconnectDevice();
+    const auto requests = fido2.hmacRequests();
+    buffer.close();
+    buffer.setData({});
+    QVERIFY(buffer.open(QBuffer::ReadWrite));
+    QVERIFY2(writer.writeDatabase(&buffer, opened.data()), qPrintable(writer.errorString()));
+    QCOMPARE(fido2.hmacRequests(), requests);
+    QVERIFY2(open("device1", "1234", "password", error), qPrintable(error));
+}
+
+void TestKeys::testFido2Serialization()
+{
+    MockFido2 fido2({});
+    fido2.connectDevice("device");
+    auto fido2Key = Fido2Key::create();
+    QVERIFY(fido2Key->registerSecurityKey("Key", {}));
+    QVERIFY(fido2Key->challenge("challenge"));
+    QCOMPARE(fido2Key->rawKey().size(), 32);
+
+    auto compositeKey = QSharedPointer<CompositeKey>::create();
+    compositeKey->addChallengeResponseKey(fido2Key);
+
+    // The device is still required after restoring the key
+    CompositeKey restored;
+    restored.setRawKey(compositeKey->serialize());
+    auto restoredKey = restored.getChallengeResponseKey(Fido2Key::UUID).staticCast<Fido2Key>();
+    QVERIFY(restoredKey);
+    QVERIFY(!restoredKey->isUnlocked());
+    fido2.disconnectDevice();
+    QVERIFY(!restoredKey->challenge("challenge"));
+    QVERIFY(!restoredKey->error().isEmpty());
+    fido2.connectDevice("device");
+    QVERIFY(restoredKey->challenge("challenge"));
+    QCOMPARE(restoredKey->rawKey(), fido2Key->rawKey());
+
+    // Different challenges have different responses
+    QVERIFY(restoredKey->challenge("other"));
+    QVERIFY(restoredKey->rawKey() != fido2Key->rawKey());
 }

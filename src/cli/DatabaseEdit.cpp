@@ -21,6 +21,7 @@
 #include "cli/DatabaseCreate.h"
 #include "core/Global.h"
 #include "keys/ChallengeResponseKey.h"
+#include "keys/Fido2Key.h"
 #include "keys/FileKey.h"
 #include "keys/PasswordKey.h"
 
@@ -119,7 +120,6 @@ QSharedPointer<CompositeKey> DatabaseEdit::getNewDatabaseKey(QSharedPointer<Data
 
     auto currentPasswordKey = database->key()->getKey(PasswordKey::UUID);
     auto currentFileKey = database->key()->getKey(FileKey::UUID);
-    auto currentChallengeResponseKey = database->key()->getChallengeResponseKey(ChallengeResponseKey::UUID);
 
     if (removePassword && currentPasswordKey.isNull()) {
         err << QObject::tr("Cannot remove password: The database does not have a password.") << Qt::endl;
@@ -164,14 +164,14 @@ QSharedPointer<CompositeKey> DatabaseEdit::getNewDatabaseKey(QSharedPointer<Data
         }
     }
     for (const QSharedPointer<ChallengeResponseKey>& key : database->key()->challengeResponseKeys()) {
-        if (key->uuid() != ChallengeResponseKey::UUID) {
+        if (key->uuid() != ChallengeResponseKey::UUID && key->uuid() != Fido2Key::UUID) {
             err << QObject::tr("Found unexpected Key type %1").arg(key->uuid().toString()) << Qt::endl;
             return {};
         }
     }
 
-    if (!currentChallengeResponseKey.isNull()) {
-        newDatabaseKey->addChallengeResponseKey(currentChallengeResponseKey);
+    for (const auto& key : database->key()->challengeResponseKeys()) {
+        newDatabaseKey->addChallengeResponseKey(key);
     }
 
     if (newDatabaseKey->keys().isEmpty() && newDatabaseKey->challengeResponseKeys().isEmpty()) {

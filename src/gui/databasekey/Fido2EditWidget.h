@@ -1,0 +1,60 @@
+/*
+ *  Copyright (C) 2026 KeePassXC Team <team@keepassxc.org>
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 or (at your option)
+ *  version 3 of the License.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#ifndef KEEPASSXC_FIDO2EDITWIDGET_H
+#define KEEPASSXC_FIDO2EDITWIDGET_H
+
+#include "KeyComponentWidget.h"
+
+namespace Ui
+{
+    class Fido2EditWidget;
+}
+
+class Fido2Key;
+
+class Fido2EditWidget : public KeyComponentWidget
+{
+    Q_OBJECT
+
+public:
+    explicit Fido2EditWidget(QWidget* parent = nullptr);
+    Q_DISABLE_COPY(Fido2EditWidget);
+    ~Fido2EditWidget() override;
+
+    void setKey(const QSharedPointer<Fido2Key>& key);
+    bool addToCompositeKey(QSharedPointer<CompositeKey> key) override;
+    bool validate(QString& errorMessage) const override;
+
+protected:
+    QWidget* componentEditWidget() override;
+    void initComponentEditWidget(QWidget* widget) override;
+    void initComponent() override;
+
+private slots:
+    void registerSecurityKey();
+    void removeSecurityKey();
+    void updateSecurityKeys();
+
+private:
+    const QScopedPointer<Ui::Fido2EditWidget> m_compUi;
+    QPointer<QWidget> m_compEditWidget;
+    QSharedPointer<Fido2Key> m_currentKey;
+    QSharedPointer<Fido2Key> m_editedKey;
+};
+
+#endif // KEEPASSXC_FIDO2EDITWIDGET_H

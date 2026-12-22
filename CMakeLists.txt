@@ -53,11 +53,13 @@ option(KPXC_MINIMAL "Build KeePassXC with the minimal feature set required for b
 option(KPXC_FEATURE_BROWSER "Browser integration and passkeys support" ON)
 option(KPXC_FEATURE_SSHAGENT "SSH Agent integration" ON)
 option(KPXC_FEATURE_FDOSECRETS "freedesktop.org Secret Service integration; replace system keyring" ON)
+option(KPXC_FEATURE_FIDO2 "FIDO2 security key support for unlocking databases" ON)
 
 if(KPXC_MINIMAL)
     # Disable advanced features in minimal mode
     set(KPXC_FEATURE_BROWSER OFF)
     set(KPXC_FEATURE_SSHAGENT OFF)
+    set(KPXC_FEATURE_FIDO2 OFF)
     set(KPXC_FEATURE_FDOSECRETS OFF)
 endif()
 
@@ -80,6 +82,7 @@ endif()
 # Define feature summaries
 add_feature_info("Browser" KPXC_FEATURE_BROWSER "Browser integration and passkeys support")
 add_feature_info("SSH Agent" KPXC_FEATURE_SSHAGENT "SSH Agent integration")
+add_feature_info("FIDO2" KPXC_FEATURE_FIDO2 "Unlock databases with FIDO2 security keys")
 if(UNIX AND NOT APPLE)
     add_feature_info("Secret Service" KPXC_FEATURE_FDOSECRETS "Replace system keyring with freedesktop.org Secret Service integration")
 endif()
@@ -573,6 +576,12 @@ include_directories(SYSTEM ${MINIZIP_INCLUDE_DIR})
 # Find PCSC and LibUSB for hardware key support
 find_package(PCSC REQUIRED)
 include_directories(SYSTEM ${PCSC_INCLUDE_DIRS})
+
+# Find libfido2 for FIDO2 security key support
+if(KPXC_FEATURE_FIDO2)
+    find_package(Fido2 REQUIRED)
+    include_directories(SYSTEM ${FIDO2_INCLUDE_DIR})
+endif()
 
 if(UNIX AND NOT APPLE)
     find_library(LIBUSB_LIBRARIES NAMES usb-1.0 usb REQUIRED)

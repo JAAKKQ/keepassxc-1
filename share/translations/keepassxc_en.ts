@@ -1862,6 +1862,14 @@ Are you sure you want to continue with this file?.</source>
         <source>I have a key file</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Please touch your security key to continue…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>PIN of the security key:</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>DatabaseSettingWidgetMetaData</name>
@@ -2088,6 +2096,10 @@ Are you sure you want to continue without a password?</source>
     </message>
     <message>
         <source>The provided password does not meet the minimum quality requirement.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Challenge-Response and FIDO2 security keys cannot be used at the same time.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4713,6 +4725,161 @@ This will leave your passwords and sensitive information vulnerable!
     <name>FdoSecretsPlugin</name>
     <message>
         <source>&lt;b&gt;Fdo Secret Service:&lt;/b&gt; %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>Fido2</name>
+    <message>
+        <source>Security key error: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Multiple security keys found. Please connect only the key you want to add.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This security key is already registered.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This security key does not support the hmac-secret extension.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This version of KeePassXC was built without FIDO2 support.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No FIDO2 security key found. Please connect it to continue.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The connected security key is not registered with this database.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The security key requires a PIN. Set one if the key does not have a PIN yet.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The PIN of the security key is incorrect.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The security key operation was canceled or timed out.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Communication with the security key failed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The database does not contain valid FIDO2 key information.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The security key could not decrypt the database secret.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>Fido2EditWidget</name>
+    <message>
+        <source>Registered security keys</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Register Security Key…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Selected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>You must register at least one security key.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>FIDO2 Security Keys</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add FIDO2 Security Keys</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change FIDO2 Security Keys</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove FIDO2 Security Keys</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>FIDO2 security keys set, click to change or remove</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&lt;p&gt;Protect your database with one or more FIDO2 security keys that support the hmac-secret extension. Any one of the registered security keys can unlock the database.&lt;/p&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Register Security Key</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name of the security key:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Security Key %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>PIN of the security key:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Please touch your security key when it blinks. This is required twice.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Failed to register security key</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove security key?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The security key &quot;%1&quot; will no longer unlock this database, but it can still unlock existing copies and backups.
+
+If the security key was lost or stolen, remove all FIDO2 security keys and register the remaining ones again. This creates a new secret for the database.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Register at least two security keys. You will permanently lose access to your database if you lose the only one.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>Fido2KeyData</name>
+    <message>
+        <source>Invalid FIDO2 key information</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unsupported FIDO2 key information version</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Invalid FIDO2 credential</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Incomplete FIDO2 key information</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -9521,6 +9688,14 @@ This option is deprecated, use --set-key-file instead.</source>
     </message>
     <message>
         <source>Confirm Replace Entry References</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enter PIN of the security key: </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Please touch your security key to continue.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

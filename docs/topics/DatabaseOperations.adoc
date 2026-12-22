@@ -396,6 +396,10 @@ image::database_security.png[]
 image::database_security_credentials.png[]
 +
 WARNING: Consider creating a backup of your YubiKey. Please refer to <<Creating a YubiKey backup>>
++
+To protect the database with FIDO2 security keys, click _Add FIDO2 Security Keys_, then _Register Security Key_, and follow the instructions. The security key must support the _hmac-secret_ extension. Any one of the registered security keys unlocks the database, in addition to your password and key file. FIDO2 security keys and Challenge-Response cannot be used at the same time.
++
+WARNING: Register at least two FIDO2 security keys. A FIDO2 credential cannot be copied, you will permanently lose access to your database if you lose the only registered security key.
 
 5. Encryption settings allow you to change the average time it takes to encrypt and decrypt the database. The longer time that is chosen, the harder it will be to brute force attack your database. *We recommend a setting of one second.*
 +

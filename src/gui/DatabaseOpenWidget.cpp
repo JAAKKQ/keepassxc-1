@@ -24,7 +24,9 @@
 #include "gui/MainWindow.h"
 #include "gui/MessageBox.h"
 #include "keys/ChallengeResponseKey.h"
+#include "keys/Fido2Key.h"
 #include "keys/FileKey.h"
+#include "keys/drivers/Fido2.h"
 #include "keys/drivers/YubiKeyInterfaceUSB.h"
 #include "quickunlock/QuickUnlockInterface.h"
 
@@ -32,6 +34,7 @@
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QFont>
+#include <QInputDialog>
 
 namespace
 {
@@ -111,6 +114,22 @@ DatabaseOpenWidget::DatabaseOpenWidget(QWidget* parent)
         }
     });
     connect(YubiKey::instance(), &YubiKey::challengeCompleted, this, [this] { m_ui->messageWidget->hide(); });
+
+    // Windows shows its own dialog while waiting for the security key
+    if (!Fido2::instance()->platformHandlesPin()) {
+        connect(Fido2::instance(), &Fido2::interactionStarted, this, [this] {
+            if (unlockingDatabase()) {
+                m_ui->messageWidget->showMessage(tr("Please touch your security key to continue…"),
+                                                 MessageWidget::Information,
+                                                 MessageWidget::DisableAutoHide);
+            }
+        });
+        connect(Fido2::instance(), &Fido2::interactionCompleted, this, [this] {
+            if (unlockingDatabase()) {
+                m_ui->messageWidget->hide();
+            }
+        });
+    }
 
     m_ui->noHardwareKeysFoundLabel->setVisible(false);
     m_ui->refreshHardwareKeys->setIcon(icons()->icon("yubikey-refresh", true));
@@ -431,6 +450,10 @@ QSharedPointer<CompositeKey> DatabaseOpenWidget::buildDatabaseKey()
             return {};
         }
         databaseKey->setRawKey(keyData);
+        const auto fido2Key = databaseKey->getChallengeResponseKey(Fido2Key::UUID).staticCast<Fido2Key>();
+        if (fido2Key && !requestFido2Pin(fido2Key)) {
+            return {};
+        }
         return databaseKey;
     }
 
@@ -493,7 +516,57 @@ QSharedPointer<CompositeKey> DatabaseOpenWidget::buildDatabaseKey()
         config()->set(Config::LastChallengeResponse, lastChallengeResponse);
     }
 
+    if (!addFido2Key(databaseKey)) {
+        return {};
+    }
+
     return databaseKey;
+}
+
+/**
+ * Add a FIDO2 key if the public header of the database asks for one.
+ *
+ * @return false if the database cannot be unlocked
+ */
+bool DatabaseOpenWidget::addFido2Key(const QSharedPointer<CompositeKey>& databaseKey)
+{
+    if (m_db.isNull() || !Fido2KeyData::isPresent(m_db->publicCustomData())) {
+        return true;
+    }
+
+    QString error;
+    const auto data = Fido2KeyData::load(m_db->publicCustomData(), &error);
+    if (!data.isValid()) {
+        m_ui->messageWidget->showMessage(error, MessageWidget::Error);
+        return false;
+    }
+
+    auto key = QSharedPointer<Fido2Key>::create(data);
+    if (!requestFido2Pin(key)) {
+        return false;
+    }
+    databaseKey->addChallengeResponseKey(key);
+    return true;
+}
+
+/**
+ * Ask for the PIN of the security key unless the operating system does that.
+ *
+ * @return false if the user canceled
+ */
+bool DatabaseOpenWidget::requestFido2Pin(const QSharedPointer<Fido2Key>& key)
+{
+    if (Fido2::instance()->platformHandlesPin()) {
+        return true;
+    }
+
+    bool ok = false;
+    const auto pin = QInputDialog::getText(
+        this, tr("Unlock Database"), tr("PIN of the security key:"), QLineEdit::Password, {}, &ok);
+    if (ok) {
+        key->setPin(pin);
+    }
+    return ok;
 }
 
 void DatabaseOpenWidget::reject()

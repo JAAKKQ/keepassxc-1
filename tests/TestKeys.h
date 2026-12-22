@@ -35,6 +35,11 @@ private slots:
     void testFileKeyHash();
     void testFileKeyError();
     void testCompositeKeyComponents();
+    void testFido2KeyData();
+    void testFido2KeyDataInvalid();
+    void testFido2KeyDataInvalid_data();
+    void testFido2Database();
+    void testFido2Serialization();
     void testAesKdfSeedSize();
     void testAesKdfSeedSize_data();
     void benchmarkTransformKey();

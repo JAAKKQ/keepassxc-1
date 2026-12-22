@@ -22,7 +22,9 @@
 #include "core/EntryAttributes.h"
 #include "core/Global.h"
 #include "keys/ChallengeResponseKey.h"
+#include "keys/Fido2Key.h"
 #include "keys/FileKey.h"
+#include "keys/drivers/Fido2.h"
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -203,6 +205,25 @@ namespace Utils
             compositeKey->addChallengeResponseKey(key);
 
             YubiKey::instance()->findValidKeys();
+        }
+
+        // The public header tells whether the database is protected by FIDO2 security keys
+        Database header;
+        if (header.open(databaseFilename, nullptr) && Fido2KeyData::isPresent(header.publicCustomData())) {
+            QString errorMessage;
+            const auto data = Fido2KeyData::load(header.publicCustomData(), &errorMessage);
+            if (!data.isValid()) {
+                err << errorMessage << Qt::endl;
+                return {};
+            }
+
+            auto fido2Key = QSharedPointer<Fido2Key>::create(data);
+            if (!Fido2::instance()->platformHandlesPin()) {
+                err << QObject::tr("Enter PIN of the security key: ") << Qt::flush;
+                fido2Key->setPin(Utils::getPassword(quiet));
+            }
+            err << QObject::tr("Please touch your security key to continue.") << "\n\n" << Qt::flush;
+            compositeKey->addChallengeResponseKey(fido2Key);
         }
 
         auto db = QSharedPointer<Database>::create();

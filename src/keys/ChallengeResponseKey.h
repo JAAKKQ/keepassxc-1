@@ -41,6 +41,7 @@ public:
     static QUuid UUID;
 
 protected:
+    explicit ChallengeResponseKey(const QUuid& uuid);
     void setError(const QString& error);
 
 private:

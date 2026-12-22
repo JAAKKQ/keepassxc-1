@@ -22,6 +22,7 @@
 #include "crypto/kdf/Kdf.h"
 #include "format/KeePass2.h"
 #include "keys/ChallengeResponseKey.h"
+#include "keys/Fido2Key.h"
 #include "keys/FileKey.h"
 #include "keys/PasswordKey.h"
 
@@ -267,6 +268,11 @@ void CompositeKey::deserialize(const QByteArray& data)
         if (uuid == ChallengeResponseKey::UUID) {
             stream >> keyData;
             auto key = QSharedPointer<ChallengeResponseKey>::create();
+            key->deserialize(keyData);
+            m_challengeResponseKeys.append(key);
+        } else if (uuid == Fido2Key::UUID) {
+            stream >> keyData;
+            auto key = QSharedPointer<Fido2Key>::create();
             key->deserialize(keyData);
             m_challengeResponseKeys.append(key);
         } else if (uuid == PasswordKey::UUID) {

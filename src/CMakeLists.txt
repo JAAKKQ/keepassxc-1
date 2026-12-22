@@ -84,6 +84,10 @@ set(core_SOURCES
         keys/FileKey.cpp
         keys/PasswordKey.cpp
         keys/ChallengeResponseKey.cpp
+        keys/Fido2Key.cpp
+        keys/Fido2KeyData.cpp
+        keys/drivers/Fido2.h
+        keys/drivers/Fido2.cpp
         keys/drivers/YubiKey.h
         keys/drivers/YubiKey.cpp
         keys/drivers/YubiKeyInterface.cpp
@@ -174,6 +178,7 @@ set(gui_SOURCES
         gui/databasekey/KeyComponentWidget.cpp
         gui/databasekey/PasswordEditWidget.cpp
         gui/databasekey/YubiKeyEditWidget.cpp
+        gui/databasekey/Fido2EditWidget.cpp
         gui/databasekey/KeyFileEditWidget.cpp
         gui/dbsettings/DatabaseSettingsWidget.cpp
         gui/dbsettings/DatabaseSettingsDialog.cpp
@@ -358,6 +363,7 @@ target_link_libraries(keepassxc_core
         Qt6::Concurrent
         ${BOTAN_LIBRARIES}
         ${PCSC_LIBRARIES}
+        ${FIDO2_LIBRARIES}
         ${ZXCVBN_LIBRARIES}
         ${ZLIB_LIBRARIES}
         ${MINIZIP_LIBRARIES}
